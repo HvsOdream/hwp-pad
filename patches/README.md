@@ -20,6 +20,7 @@
 | `master-page-hit.mjs` | `src/engine` | 바탕쪽 그림·도형이 본문 클릭을 가로채지 않게 (엔진 9005 `masterPage`) |
 | `native-bridge.mjs` | `src/engine` | `window.rhwpStudio.openBytes()` — 바이트로 문서 열기(iOS·MCP) |
 | `page-auto.mjs` | `src/core` | 쪽 배치 기본값 「한 쪽」→「자동」(줄이면 여러 쪽을 옆으로, 한 번만 기존 설정 이전) |
+| `table-hover-hancom.mjs` | `src/engine` | 표 경계선에 마우스를 올릴 때 그려지던 파란 선 제거(커서만 바뀜), 끌 때 표시는 쪽을 가로지르는 1px 점선 — 한글과 같은 느낌 |
 | `nested-cell-line.mjs` | `src/engine`, `src/core` | 표 안의 표 칸에서 Home/End·Shift+End 가 맞는 줄로 (엔진 9003 `getLineInfoByPath`) |
 | `para-dialog-keys.mjs` | `src/ui` | 문단 모양 대화상자에서 Alt+M/L/R/C/T/N 으로 정렬 방식 |
 | `para-dialog-pattern.mjs` | `src/engine` | 문단 모양 대화상자 무늬 0/-1 동일 취급(테두리 생기던 버그) |
