@@ -143,6 +143,18 @@ function createWindow(file) {
 
   // 서일 오피스 주소 밖으로는 창 안에서 이동하지 않고 기본 브라우저로 연다
   w.webContents.setWindowOpenHandler(({ url }) => {
+    // 인쇄(Ctrl+P)는 편집기가 같은 주소의 print.html 을 새 창으로 띄워 미리보기를 그린다.
+    // 새 창을 전부 막으면 「인쇄 미리보기 팝업이 차단되었습니다」만 뜨고 인쇄가 안 된다(2026-12-01 실제 화면) → 그 창만 허용.
+    if (url.startsWith(ORIGIN) && /\/print\.html(?:[?#]|$)/.test(url)) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 1100, height: 900, autoHideMenuBar: true, backgroundColor: '#F4F5F7',
+          title: '인쇄 미리보기 - 서일 오피스',
+          webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: false },
+        },
+      };
+    }
     if (!url.startsWith(ORIGIN)) shell.openExternal(url);
     return { action: 'deny' };
   });
