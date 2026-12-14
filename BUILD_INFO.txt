@@ -1,0 +1,4 @@
+aa6638f83dc2f01a13e79949737bdf1ffbfe0ebb
+seoil office: v0.4.45 build 146 7d4c3d0
+openoffice ref: main
+built: 2026-12-14T07:17:41Z
