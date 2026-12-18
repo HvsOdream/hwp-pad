@@ -45,13 +45,33 @@ async function hasDoc(w, p) {
   if (w.seoil.opening) return true;
   try { return (await pageIn(w, 'window.rhwpStudio && window.rhwpStudio.ai && window.rhwpStudio.ai.fileName ? window.rhwpStudio.ai.fileName() : ""')) === path.basename(p); } catch (e) { return false; }
 }
-// 탐색기 더블클릭·「연결 프로그램」·바깥 AI가 파일을 열 때: 이미 열린 창이 있으면 그 창을 앞으로, 빈 창이 있으면 거기에, 아니면 새 창.
+// 이 창에 저장 안 한 변경이 있나(모르면 있다고 본다 — 사람이 고친 것을 날리지 않게)
+async function isDirty(w) {
+  try { return !!(await pageIn(w, '!!(window.rhwpStudio && typeof window.rhwpStudio.isDirty === "function" ? window.rhwpStudio.isDirty() : true)')); } catch (e) { return true; }
+}
+const startUrl = (file) => (file ? START_URL + (START_URL.includes('?') ? '&' : '?') + 'nostart' : START_URL);
+// 이 창을 새로 띄우고 파일을 처음부터 다시 읽는다(「여는 중…」 덮개를 씌운 채).
+// 한 번 빈 종이가 된 창은 같은 파일을 다시 열어도 앞으로만 와서 그대로였다(2026-11-30 desktop-cksbutj) — 그 창에서 빠져나올 길.
+function reloadWithFile(w, p) {
+  w.seoil.opening = true; w.seoil.ready = false; w.seoil.pending = []; w.seoil.sent = 0;
+  w.setTitle(path.basename(p) + ' - 서일 오피스');
+  coverWhileOpening(w, p);
+  w.loadURL(startUrl(p));
+  sendOpen(p, w); // 준비 전이라 pending 에 쌓였다가 새 페이지가 준비되면 넘어간다
+  front(w);
+  return w;
+}
+// 탐색기 더블클릭·「연결 프로그램」·바깥 AI가 파일을 열 때: 이미 열린 창이 있으면 그 창에서(고친 게 없으면 파일을 새로 읽고,
+// 고친 게 있으면 앞으로만), 빈 창이 있으면 거기에, 아니면 새 창.
 // (2026-11-25 전에는 창이 하나라 두 번째 파일이 첫 문서를 밀어냈다)
-async function openPath(p) {
+async function openPath(p, opts = {}) {
   let size = -1; try { size = fs.statSync(p).size; } catch (e) {}
   if (size === 0) throw new Error('빈 파일(0바이트)이라 열 수 없습니다: ' + p);
-  for (const w of wins) if (await hasDoc(w, p)) { front(w); return w; }
-  for (const w of wins) if (await isIdle(w)) { sendOpen(p, w); front(w); return w; }
+  for (const w of wins) if (await hasDoc(w, p)) {
+    if (opts.keep || w.seoil.opening || await isDirty(w)) { front(w); return w; }
+    return reloadWithFile(w, p);
+  }
+  for (const w of wins) if (await isIdle(w)) { sendOpen(p, w); front(w); watchOpened(w, p); return w; }
   const w = createWindow(p);
   sendOpen(p, w);
   return w;
@@ -117,29 +137,7 @@ function createWindow(file) {
   w.on('focus', () => { win = w; if (relay) relay.active(); }); // PC가 여럿이면 지금 쓰는 창으로 도구 호출이 오게
   w.on('closed', () => { wins.delete(w); if (win === w) win = Array.from(wins).pop() || null; });
 
-  if (file) {
-    const cover = `(function () {
-      if (document.getElementById('seoil-opening')) return;
-      var d = document.createElement('div'); d.id = 'seoil-opening';
-      d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#F4F5F7;display:flex;align-items:center;justify-content:center;font:15px "Noto Sans KR","Malgun Gothic",sans-serif;color:#5F6670';
-      d.textContent = ${JSON.stringify(path.basename(file) + ' 여는 중…')};
-      document.documentElement.appendChild(d);
-      setTimeout(function () { d.remove(); }, 32000);
-    })()`;
-    const uncover = () => { w.seoil.opening = false; if (!w.isDestroyed()) pageIn(w, `(function () { var d = document.getElementById('seoil-opening'); if (d) d.remove(); })()`).catch(() => {}); };
-    // 덮개는 ① 편집기가 그 파일을 띄웠을 때(이름이 바뀜) ② 파일을 넘긴 지 5초가 지났을 때 ③ 30초가 지났을 때 걷는다.
-    // ②가 없으면 열기에 실패한 파일(빈 파일·깨진 파일)의 오류 안내가 덮개에 가려 "여는 중…"만 계속 보인다(2026-11-25 실제로 겪음).
-    w.webContents.once('dom-ready', () => {
-      pageIn(w, cover).catch(() => {});
-      const t0 = Date.now(), name = JSON.stringify(path.basename(file));
-      const t = setInterval(async () => {
-        if (w.isDestroyed()) return clearInterval(t);
-        let ok = false;
-        try { ok = !!(await pageIn(w, `!!(window.rhwpStudio && window.rhwpStudio.ai && window.rhwpStudio.ai.fileName && window.rhwpStudio.ai.fileName() === ${name})`)); } catch (e) {}
-        if (ok || (w.seoil.sent && Date.now() - w.seoil.sent > 5000) || Date.now() - t0 > 30000) { clearInterval(t); setTimeout(uncover, ok ? 250 : 0); }
-      }, 200);
-    });
-  }
+  if (file) coverWhileOpening(w, file);
 
   // 서일 오피스 주소 밖으로는 창 안에서 이동하지 않고 기본 브라우저로 연다
   w.webContents.setWindowOpenHandler(({ url }) => {
@@ -194,7 +192,13 @@ function createWindow(file) {
   w.webContents.on('before-input-event', (e, input) => {
     if (input.type !== 'keyDown') return;
     if (input.key === 'F12') { w.webContents.toggleDevTools(); e.preventDefault(); }
-    if (input.key === 'F5' && input.control && input.shift) { w.webContents.reloadIgnoringCache(); e.preventDefault(); }
+    if (input.key === 'F5' && input.control && input.shift) {
+      e.preventDefault();
+      // 이 앱이 연 파일이 있고 고친 게 없으면 파일까지 다시 읽는다(전에는 새로 불러오면 문서가 사라지고 홈이 떴다)
+      const p = w.seoil.path;
+      if (p && fs.existsSync(p)) isDirty(w).then((d) => { if (!d) { w.webContents.session.clearCache().catch(() => {}).then(() => reloadWithFile(w, p)); } else w.webContents.reloadIgnoringCache(); });
+      else w.webContents.reloadIgnoringCache();
+    }
   });
 
   // 페이지가 새로 뜰 때만(본 창 이동) 준비 상태를 되돌린다 — 안쪽 틀(iframe)이 불러올 때는 그대로
@@ -210,8 +214,83 @@ function createWindow(file) {
     }).then(({ response }) => { if (response === 0) w.loadURL(START_URL); else w.destroy(); });
   });
 
-  w.loadURL(file ? START_URL + (START_URL.includes('?') ? '&' : '?') + 'nostart' : START_URL);
+  w.loadURL(startUrl(file));
   return w;
+}
+
+// 문서를 띄운 뒤 쪽이 실제로 그려지는지 본다. 12초가 지나도 그린 쪽(canvas)이 하나도 없으면 「빈 종이」
+// (2026-11-30 desktop-cksbutj, 원인 미확정) — 고친 게 없을 때 파일마다 한 번만 새로 읽어 다시 띄운다.
+// 문서는 이름이 바뀐 뒤에도 몇 초 더 준비하므로(글꼴 확인 등) 바로 판정하지 않는다. 대화상자(글꼴 감지 등)가 떠 있으면 사람을 기다린다.
+// 원인을 찾을 수 있게 열 때마다 창·화면 상태를 기록해 둔다(userData/open-log.txt, 최근 300줄).
+const PAINT_JS = `(function () {
+  var sc = document.getElementById('scroll-container'), ct = document.getElementById('scroll-content');
+  var z = document.getElementById('sb-zoom-val') || document.getElementById('sb-zoom-display'), pg = document.getElementById('sb-page');
+  var modal = Array.prototype.some.call(document.querySelectorAll('.modal-overlay'), function (o) { return o.offsetParent !== null || getComputedStyle(o).position === 'fixed' && getComputedStyle(o).display !== 'none'; });
+  return { canvases: document.querySelectorAll('#scroll-content canvas').length, placeholders: document.querySelectorAll('#scroll-content .page-placeholder').length, modal: modal,
+    view: sc ? [sc.clientWidth, sc.clientHeight, sc.scrollWidth, sc.scrollHeight] : null, content: ct ? [ct.offsetWidth, ct.offsetHeight] : null,
+    zoom: z ? String(z.textContent || z.value || '').trim() : '', page: pg ? String(pg.textContent || '').trim() : '',
+    dpr: window.devicePixelRatio, screen: [screen.width, screen.height], viewer: document.body.classList.contains('seoil-view') };
+})()`;
+function openLog(line) {
+  try {
+    const f = path.join(app.getPath('userData'), 'open-log.txt');
+    let old = ''; try { old = fs.readFileSync(f, 'utf8'); } catch (e) {}
+    const lines = (old + new Date().toISOString() + ' ' + line + '\n').split('\n').filter(Boolean).slice(-300);
+    fs.writeFileSync(f, lines.join('\n') + '\n');
+  } catch (e) {}
+}
+// 홈 화면 창에 넣은 파일(덮개 없이 연 것)도 문서가 뜨면 같은 확인을 한다
+function watchOpened(w, file) {
+  const t0 = Date.now(), name = JSON.stringify(path.basename(file));
+  const t = setInterval(async () => {
+    if (w.isDestroyed() || Date.now() - t0 > 30000) return clearInterval(t);
+    let ok = false;
+    try { ok = !!(await pageIn(w, `!!(window.rhwpStudio && window.rhwpStudio.ai && window.rhwpStudio.ai.fileName && window.rhwpStudio.ai.fileName() === ${name})`)); } catch (e) {}
+    if (ok) { clearInterval(t); checkPainted(w, file); }
+  }, 300);
+}
+async function checkPainted(w, file) {
+  const t0 = Date.now();
+  let st = null;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 500));
+    if (w.isDestroyed() || !samePath(w.seoil.path, file) || w.seoil.opening) return;
+    try { st = await pageIn(w, PAINT_JS); } catch (e) { return; }
+    if (!st || st.viewer || st.canvases > 0) break;
+    if (st.modal) { if (Date.now() - t0 > 120000) break; continue; } // 사람이 대화상자를 닫을 때까지
+    if (Date.now() - t0 > 12000) break;
+  }
+  const blank = !!st && !st.viewer && !st.modal && st.canvases === 0;
+  openLog(JSON.stringify(Object.assign({ file: path.basename(file), ms: Date.now() - t0, blank, retried: samePath(w.seoil.repainted, file), bounds: w.getBounds(), maximized: w.isMaximized() }, st)));
+  if (!blank || samePath(w.seoil.repainted, file)) return;
+  if (await isDirty(w)) return;
+  w.seoil.repainted = file; // 파일마다 한 번만 — 다시 해도 비면 로그만 남긴다
+  reloadWithFile(w, file);
+}
+
+// 파일을 여는 동안 「○○ 여는 중…」 덮개를 씌운다(홈 화면이나 이전 화면이 비치지 않게).
+function coverWhileOpening(w, file) {
+  const cover = `(function () {
+    if (document.getElementById('seoil-opening')) return;
+    var d = document.createElement('div'); d.id = 'seoil-opening';
+    d.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#F4F5F7;display:flex;align-items:center;justify-content:center;font:15px "Noto Sans KR","Malgun Gothic",sans-serif;color:#5F6670';
+    d.textContent = ${JSON.stringify(path.basename(file) + ' 여는 중…')};
+    document.documentElement.appendChild(d);
+    setTimeout(function () { d.remove(); }, 32000);
+  })()`;
+  const uncover = () => { w.seoil.opening = false; if (!w.isDestroyed()) pageIn(w, `(function () { var d = document.getElementById('seoil-opening'); if (d) d.remove(); })()`).catch(() => {}); };
+  // 덮개는 ① 편집기가 그 파일을 띄웠을 때(이름이 바뀜) ② 파일을 넘긴 지 5초가 지났을 때 ③ 30초가 지났을 때 걷는다.
+  // ②가 없으면 열기에 실패한 파일(빈 파일·깨진 파일)의 오류 안내가 덮개에 가려 "여는 중…"만 계속 보인다(2026-11-25 실제로 겪음).
+  w.webContents.once('dom-ready', () => {
+    pageIn(w, cover).catch(() => {});
+    const t0 = Date.now(), name = JSON.stringify(path.basename(file));
+    const t = setInterval(async () => {
+      if (w.isDestroyed()) return clearInterval(t);
+      let ok = false;
+      try { ok = !!(await pageIn(w, `!!(window.rhwpStudio && window.rhwpStudio.ai && window.rhwpStudio.ai.fileName && window.rhwpStudio.ai.fileName() === ${name})`)); } catch (e) {}
+      if (ok || (w.seoil.sent && Date.now() - w.seoil.sent > 5000) || Date.now() - t0 > 30000) { clearInterval(t); setTimeout(uncover, ok ? 250 : 0); if (ok) setTimeout(() => checkPainted(w, file), 250); }
+    }, 200);
+  });
 }
 
 const ours = (e) => { const w = BrowserWindow.fromWebContents(e.sender); return w && wins.has(w) ? w : null; };
@@ -352,7 +431,7 @@ async function runTool(name, a) {
       if (!isDoc(a.path) || !fs.existsSync(a.path)) throw new Error('없는 파일이거나 한글 문서(.hwp/.hwpx)가 아닙니다: ' + a.path);
       const p = path.resolve(a.path);
       // 이미 열린 창이 있으면 그 창, 빈 창이 있으면 거기, 아니면 새 창 — 사람이 보던 다른 문서를 밀어내지 않는다
-      front(await openPath(p));
+      front(await openPath(p, { keep: true })); // 이미 열린 문서는 새로 읽지 않는다(새로 띄우는 중에 읽으면 도구 호출이 끊긴다)
       // 바깥 통로가 60초 안에 답을 기다리므로 그 안에 끝낸다
       await inPage(`window.SeoilAgent.waitOpened(${J(path.basename(p))}, 40000)`);
       return await inPage('window.SeoilAgent.read()');
