@@ -28,6 +28,7 @@
 | `picture-paste-cell.mjs` | `src/engine` | 복사한 그림을 표 칸 안에 붙여넣기 |
 | `picture-wrap-labels.mjs` | `src/ui`, `src/styles` | 개체 속성 「본문과의 배치」 단추를 글자 아이콘(⬒⬓…) 대신 배치 그림 + 이름(자리 차지·어울림·빈 공간 채움·글 뒤로·글 앞으로)으로 |
 | `save-path.mjs` | `src/engine` | 저장 폴더 기억(File System Access)·iOS 공유 시트 |
+| `save-watch.mjs` | `src/command`, `src/main.ts` | 저장 직전 바깥 변경 확인(덮어쓰기 전 물음)·쓰기 실패를 다운로드로 넘기지 않고 알림·`window.rhwpStudio.file`(outside/resync/reload) — `web/seoil-sync.js` 와 짝. save-path 뒤에 적용돼야 함 |
 | `shortcut-code.mjs` | `src/command` | 단축키를 물리키(code)로도 매칭 |
 
 이 외에 deploy.yml이 이음 `apps/hwp/scripts/build-studio.mjs` 두 줄을 sed로 바꾼다
