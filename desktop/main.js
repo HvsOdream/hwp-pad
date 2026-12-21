@@ -224,14 +224,26 @@ ipcMain.on('seoil:ready', (e) => {
   while (w.seoil.pending.length) { w.webContents.send('seoil:open-file', w.seoil.pending.shift()); w.seoil.sent = Date.now(); }
 });
 
+// 임시 파일에 쓰고 바꿔 끼운다. 다른 프로그램(한컴 등)이 파일을 잡고 있어 못 바꾸면 임시 파일을 치우고
+// 사람이 알아볼 말로 알린다(2026-12-21 — 전에는 옆에 .seoil-tmp 가 남고 영문 오류가 그대로 나갔다).
+async function writeInPlace(p, bytes) {
+  const tmp = p + '.seoil-tmp';
+  try {
+    await fs.promises.writeFile(tmp, Buffer.from(bytes));
+    await fs.promises.rename(tmp, p);
+  } catch (e) {
+    await fs.promises.unlink(tmp).catch(() => {});
+    if (e && /^(EBUSY|EPERM|EACCES)$/.test(e.code || '')) throw new Error('다른 프로그램에서 열려 있거나 쓸 수 없는 파일입니다');
+    throw e;
+  }
+}
+
 // 제자리 저장: 이 앱이 연 파일(token)에만 쓴다. 먼저 임시 파일에 쓰고 바꿔 끼워 반쯤 쓴 파일이 남지 않게.
 ipcMain.handle('seoil:write', async (e, token, bytes) => {
   if (!ours(e)) throw new Error('forbidden');
   const p = opened.get(token);
   if (!p) throw new Error('알 수 없는 파일입니다');
-  const tmp = p + '.seoil-tmp';
-  await fs.promises.writeFile(tmp, Buffer.from(bytes));
-  await fs.promises.rename(tmp, p);
+  await writeInPlace(p, bytes);
   return { ok: true, path: p };
 });
 
@@ -305,12 +317,22 @@ async function saveDoc(target) {
     });
     if (r.response !== 0) throw new Error('사람이 덮어쓰기를 취소했습니다');
   }
+  // 열어 둔 파일에 그대로 저장할 때: 연 뒤에 다른 프로그램(한컴 등)이 그 파일을 바꿨으면 사람에게 묻는다
+  if (p === cur) {
+    const out = await inPage('window.rhwpStudio.file ? window.rhwpStudio.file.outside() : null').catch(() => null);
+    if (out && out.state === 'changed') {
+      const r = await dialog.showMessageBox(win, {
+        type: 'warning', buttons: ['덮어쓰기', '취소'], defaultId: 1, cancelId: 1, title: '서일 오피스',
+        message: '이 파일이 다른 프로그램에서 바뀌었습니다.',
+        detail: p + '\n\nClaude가 지금 문서로 덮어쓰면 그쪽에서 고친 내용이 사라집니다.',
+      });
+      if (r.response !== 0) throw new Error('파일이 다른 프로그램에서 바뀌어 있어 사람이 덮어쓰기를 취소했습니다. 다른 이름(path)으로 저장하거나 사람에게 물어보세요.');
+    }
+  }
   const fmt = /\.hwpx$/i.test(p) ? 'hwpx' : 'hwp';
   const bytes = await inPage(`window.SeoilAgent.exportBytes(${J(fmt)})`);
   await fs.promises.mkdir(path.dirname(p), { recursive: true });
-  const tmp = p + '.seoil-tmp';
-  await fs.promises.writeFile(tmp, Buffer.from(bytes));
-  await fs.promises.rename(tmp, p);
+  await writeInPlace(p, bytes);
   if (p === cur) {
     await inPage(`window.rhwpStudio.notifySaved ? window.rhwpStudio.notifySaved() : null`).catch(() => {});
     return `저장했습니다: ${p}`;
