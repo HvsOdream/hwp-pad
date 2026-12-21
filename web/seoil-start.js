@@ -642,7 +642,15 @@
   function close() { ui.root.classList.remove('open'); document.body.classList.remove('seoil-home-open'); }
   function isOpen() { return ui.root.classList.contains('open'); }
   // 홈 화면만 떠 있고 편집 중인 문서가 없다 — 설치판이 「새 창을 띄울지, 이 창에 열지」 정할 때 묻는다
-  function idle() { return !!ui.root && isOpen() && !(doc() && cur.doc && fileName() && !cur.closed); }
+  // 홈만 떠 있고 사람이 쓰던 문서가 없다 — 설치판이 더블클릭한 파일을 새 창 대신 여기에 연다.
+  // 앱을 켜면 편집기가 손대지 않은 빈 「새 문서」를 하나 만들어 두므로, 그것만 있으면 비어 있는 것으로 본다
+  // (전에는 이 때문에 켜 둔 홈 창을 두고 늘 새 창이 하나 더 떴다 — 2026-12-18)
+  function idle() {
+    if (!ui.root || !isOpen()) return false;
+    if (!(doc() && cur.doc && fileName() && !cur.closed)) return true;
+    var R = window.rhwpStudio;
+    return cur.tag === '새 문서' && /^새 문서/.test(fileName()) && !!R && typeof R.isDirty === 'function' && !R.isDirty();
+  }
 
   // ---------- 문서가 바뀌면: 최근 문서 기록 + 빈칸 있으면 「AI로 채우기」 ----------
   function watch() {
