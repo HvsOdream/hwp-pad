@@ -27,6 +27,7 @@
 | `para-dialog-keys.mjs` | `src/ui` | 문단 모양 대화상자에서 Alt+M/L/R/C/T/N 으로 정렬 방식 |
 | `para-dialog-pattern.mjs` | `src/engine` | 문단 모양 대화상자 무늬 0/-1 동일 취급(테두리 생기던 버그) |
 | `picture-paste-cell.mjs` | `src/engine` | 복사한 그림을 표 칸 안에 붙여넣기 |
+| `picture-stamp-cell.mjs` | `src/engine`, `src/command` | 표 칸에서 넣는 그림(단추·끌어놓기·Ctrl+V)을 (인) 위·누른 자리에 도장 크기 「글 앞으로」로 얹기, 우클릭 「도장·서명 넣기」(이 기기에 기억), Esc 로 넣던 칸 복귀. picture-paste-cell 뒤에 적용 |
 | `picture-wrap-labels.mjs` | `src/ui`, `src/styles` | 개체 속성 「본문과의 배치」 단추를 글자 아이콘(⬒⬓…) 대신 배치 그림 + 이름(자리 차지·어울림·빈 공간 채움·글 뒤로·글 앞으로)으로 |
 | `save-path.mjs` | `src/engine` | 저장 폴더 기억(File System Access)·iOS 공유 시트 |
 | `save-watch.mjs` | `src/command`, `src/main.ts` | 저장 직전 바깥 변경 확인(덮어쓰기 전 물음)·쓰기 실패를 다운로드로 넘기지 않고 알림·`window.rhwpStudio.file`(outside/resync/reload) — `web/seoil-sync.js` 와 짝. save-path 뒤에 적용돼야 함 |
