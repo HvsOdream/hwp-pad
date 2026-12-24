@@ -93,7 +93,37 @@
       }
     }
     m.fp = m.fpParts.join('-');
+    pictures(doc, m);
     return m;
+  }
+
+  /** 문서 속 그림: 어느 칸(또는 본문 몇 쪽)에 몇 mm 로 들어 있는지. 칸 밖으로 나가 잘리는 그림은 cut 으로 표시 */
+  function pathKey(sec, para, path) { return sec + ':' + para + ':' + path.map(function (x) { return x.controlIndex + '.' + x.cellIndex; }).join('/'); }
+  function pictures(doc, m) {
+    m.pics = [];
+    var byKey = {};
+    m.tables.forEach(function (t) { t.cells.forEach(function (c) { c.pics = []; byKey[pathKey(t.sec, t.para, c.path)] = c; }); });
+    var n = 0; try { n = doc.pageCount(); } catch (e) { return; }
+    var mm = function (px) { return Math.round(px * 25.4 / 96); };
+    for (var pg = 0; pg < n; pg++) {
+      var cs; try { cs = J(doc.getPageControlLayout(pg)).controls || []; } catch (e) { continue; }
+      cs.forEach(function (k) {
+        if (k.type !== 'image') return;
+        var pic = { page: pg + 1, w: mm(k.w), h: mm(k.h), ctl: k.controlIdx, cpi: k.cellParaIdx || 0 };
+        var c = k.cellPath && k.cellPath.length ? byKey[pathKey(k.secIdx, k.parentParaIdx, k.cellPath)] : null;
+        if (c) {
+          try {
+            var b = J(doc.getCursorRectByPath(c.t.sec, c.t.para, P(c.path), 0)).cellBounds;
+            if (b && (k.y + k.h > b.y + b.h + 2 || k.x + k.w > b.x + b.w + 2 || k.y < b.y - 2 || k.x < b.x - 2)) pic.cut = true;
+          } catch (e) {}
+          pic.cell = c.id; c.pics.push(pic);
+        }
+        m.pics.push(pic);
+      });
+    }
+  }
+  function picText(c) {
+    return '그림 ' + c.pics.length + '장(' + c.pics.map(function (p) { return p.w + '×' + p.h + 'mm' + (p.cut ? ' ⚠칸 밖으로 잘림' : ''); }).join(', ') + ')';
   }
 
   function label(t) {
@@ -130,14 +160,18 @@
       var rows = [];
       t.cells.forEach(function (c) {
         if (c.kind === 'box') return;
-        if (c.kind === 'text' && !opt.all && t.cells.length > 40) return;
+        var hasPic = c.pics && c.pics.length;
+        if (c.kind === 'text' && !opt.all && t.cells.length > 40 && !hasPic) return;
+        if (hasPic && c.kind === 'empty') { rows.push('  ' + c.id + ' [' + (c.label || '?') + '] ' + picText(c)); return; }
         var tag = c.kind === 'empty' ? '빈칸' : c.kind === 'ph' ? '자리표시' : c.kind === 'guide' ? '안내문(지우고 씀)' : '글';
-        rows.push('  ' + c.id + (c.kind === 'text' ? '' : ' [' + (c.label || '?') + ']') + ' ' + tag + (c.kind !== 'empty' ? ': ' + c.text.replace(/\n/g, ' / ').slice(0, 140) : ''));
+        rows.push('  ' + c.id + (c.kind === 'text' ? '' : ' [' + (c.label || '?') + ']') + ' ' + tag + (c.kind !== 'empty' ? ': ' + c.text.replace(/\n/g, ' / ').slice(0, 140) : '') + (hasPic ? ' + ' + picText(c) : ''));
       });
       var heads = t.cells.filter(function (c) { return c.kind === 'text'; }).map(function (c) { return c.text.replace(/\n/g, ' ').slice(0, 30); }).slice(0, 14);
       L.push(t.id + ' 표 ' + t.rows + '행×' + t.cols + '열' + (t.parent ? ' (' + t.parent + ' 안)' : '') + (heads.length ? ' — 글: ' + heads.join(' | ') : ''));
       if (rows.length) L.push.apply(L, rows); else L.push('  (채울 칸 없음)');
     });
+    var loose = (m.pics || []).filter(function (p) { return !p.cell; });
+    if (loose.length) L.push('본문 그림(칸 밖) ' + loose.length + '장: ' + loose.map(function (p) { return p.page + '쪽 ' + p.w + '×' + p.h + 'mm'; }).join(', '));
     return L.join('\n');
   }
 
@@ -298,10 +332,30 @@
         var sz = fitSize(im, maxW, maxH, Number(op.width) || 0);
         // 안내문·자리표시("사진 첨부" 등)가 있으면 지우고 넣는다
         if (c.text.trim() && (c.kind === 'guide' || c.kind === 'ph' || op.clear)) writeCell(doc, c, '');
+        // 이미 그림이 있는 칸이면 바꿔 넣는다(겹쳐 쌓이지 않게). 한 칸에 여러 장을 둘 때만 "add":true
+        if (!op.add && c.pics && c.pics.length) {
+          c.pics.slice().sort(function (a, b) { return a.cpi !== b.cpi ? b.cpi - a.cpi : b.ctl - a.ctl; }).forEach(function (p) {
+            try { J(doc.deleteCellPictureControlByPath(c.t.sec, c.t.para, P(withPara(c.path, p.cpi)), p.ctl)); } catch (e) { log.push(op.cell + ': 있던 그림을 지우지 못함'); }
+          });
+          c.pics = [];
+        }
         var cp = P(withPara(c.path, 0));
+        var wasEmpty = !doc.getCellParagraphLengthByPath(c.t.sec, c.t.para, cp);
         var r = J(doc.insertPictureInCell(c.t.sec, c.t.para, 0, cp, im.bytes, sz.w, sz.h, im.w, im.h, im.ext, descOf(im), undefined, undefined));
         if (!r.ok) throw new Error(op.cell + ': 그림을 넣지 못했습니다' + (r.error ? ' — ' + r.error : ''));
         J(doc.setCellPicturePropertiesByPath(c.t.sec, c.t.para, cp, r.controlIdx, JSON.stringify({ treatAsChar: true })));
+        // 글자처럼 바꾼 뒤에는 줄 높이가 다시 계산되지 않아 그림이 옛 글줄 자리(칸 가운데)부터 그려져 아래가 잘린다.
+        // 글자를 하나 넣었다 지워 그 문단을 다시 앉힌다.
+        try {
+          var ln = doc.getCellParagraphLengthByPath(c.t.sec, c.t.para, cp);
+          doc.insertTextInCellByPath(c.t.sec, c.t.para, cp, ln, ' ');
+          doc.deleteTextInCellByPath(c.t.sec, c.t.para, cp, ln, 1);
+        } catch (e) { log.push(op.cell + ': 그림 줄 다시 앉히기 실패'); }
+        // 그림만 있는 칸은 가운데로(align 으로 바꿀 수 있음)
+        if (wasEmpty || op.align) {
+          var cal = /^(left|right|center|justify)$/.test(op.align || '') ? op.align : 'center';
+          try { doc.applyParaFormatInCellByPath(c.t.sec, c.t.para, cp, JSON.stringify({ alignment: cal, indent: 0, marginLeft: 0 })); } catch (e) {}
+        }
         done.push(op.cell + ' 그림');
         return;
       }
