@@ -938,6 +938,7 @@
   }
   function applyOps(ops, label) {
     var d = doc(); if (!d) return '문서 없음';
+    try { window.__seoilAiTouched = Date.now(); } catch (e) {} // 고친 뒤 사람이 글자를 치기 전의 한자 키 신호는 버린다(patches/hanja-stray-key.mjs)
     var before = scan(), snap = null;
     try { snap = d.saveSnapshot(); } catch (e) {}
     try {

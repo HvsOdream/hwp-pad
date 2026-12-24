@@ -26,7 +26,9 @@
     if (writable(d)) { try { window.SeoilWrite.outline(d).forEach(function (b) { f[b.id] = b.text || ''; }); } catch (e) {} }
     return f;
   }
-  function remember() { var d = doc(); if (known4 !== fileName()) guarded = {}; known = d ? fingerprint(d) : null; known4 = fileName(); }
+  // AI가 막 문서를 만졌다 — 그 뒤 사람이 글자를 치기 전의 한자 키 신호는 버린다(patches/hanja-stray-key.mjs)
+  function touched() { try { window.__seoilAiTouched = Date.now(); } catch (e) {} }
+  function remember() { touched(); var d = doc(); if (known4 !== fileName()) guarded = {}; known = d ? fingerprint(d) : null; known4 = fileName(); }
   function humanEdited() {
     var d = doc(); if (!d || !known || known4 !== fileName()) return [];
     var now = fingerprint(d);
@@ -41,6 +43,8 @@
       open: !!d, fileName: fileName(), writable: d ? writable(d) : false,
       desktop: !!(window.seoilDesktop && window.seoilDesktop.isDesktop),
       humanEdited: humanEdited(),
+      // 원인 찾기용: 한자 키 신호와 「한자로 바꾸기」 실행 기록(최근 15개, patches/hanja-stray-key.mjs)
+      hanjaLog: (window.__seoilHanjaLog || []).slice(-15),
     };
   }
 
