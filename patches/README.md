@@ -17,7 +17,7 @@
 | `empty-head-keys.mjs` | `src/engine` | 글머리표·번호 머리가 있는 빈 문단 Enter, 문단 맨 앞 Backspace 는 머리부터 지움(한글과 같게) |
 | `format-stamp.mjs` | `src/engine` | 모양 복사(Alt+C)를 도장처럼: 기억 유지, 블록 없이 다른 문단에서 Alt+C 로 문단 모양 찍기, Esc 로 끝 |
 | `hancom-web.mjs` | `src/engine` | 한글 2024 단축키 중 브라우저에서 비는 것 보완 |
-| `hanja-stray-key.mjs` | 이음 `studio-plugin/hanja.mjs` | 누르지 않은 한자 키(오른쪽 Ctrl)의 뗌 신호로 「한자로 바꾸기」 창이 뜨지 않게 — 초점이 막 바뀐 때·마우스 누른 직후와 누르는 동안·초점 없을 때 온 신호는 버림 |
+| `hanja-stray-key.mjs` | 이음 `studio-plugin/hanja.mjs` | 누르지 않은 한자 키(오른쪽 Ctrl)의 뗌 신호로 「한자로 바꾸기」 창이 뜨지 않게 — 초점이 막 바뀐 때·마우스 누른 직후와 누르는 동안·초점 없을 때 온 신호는 버림. AI가 고친 뒤 사람이 글자를 치기 전의 한자 키 신호도 버림(`window.__seoilAiTouched`). 신호·실행 기록 `window.__seoilHanjaLog` |
 | `ios-input.mjs` | `src/engine` | iOS contenteditable 입력 앵커 초기화 |
 | `master-page-hit.mjs` | `src/engine` | 바탕쪽 그림·도형이 본문 클릭을 가로채지 않게 (엔진 9005 `masterPage`) |
 | `native-bridge.mjs` | `src/engine` | `window.rhwpStudio.openBytes()` — 바이트로 문서 열기(iOS·MCP) |
